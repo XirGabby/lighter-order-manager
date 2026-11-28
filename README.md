@@ -5,11 +5,14 @@ post-only limit order on the ETH perpetual market of the **Lighter EVM
 devnet** (chain 19529) — the exact loop the devnet exists to demonstrate:
 fund Core → place an order → read its live status back on-chain → cancel it.
 
-> **Status: built and tested, NOT YET DEPLOYED.** `forge build` and
-> `forge test` are green (12/12). Deployment waits on faucet funding: the
-> deploy wallet needs 0.01 test ETH claimed from
-> https://faucet.devnet.lighterevm.axiom.xyz (a browser step — the faucet
-> needs a Cloudflare Turnstile solve). No real money anywhere; testnet only.
+> **Status: DEPLOYED + VERIFIED on the Lighter EVM devnet 2026-11-28.**
+> Contract: `0xbcB16F918E894C1A31cd30bc2B98c266D3AF60cD`
+> (explorer: https://evm-explorer.devnet.lighterevm.axiom.xyz/address/0xbcb16f918e894c1a31cd30bc2b98c266d3af60cd).
+> Deploy tx `0x38c75d8a638233361d43789e723af05df76d737840c0735bb0b8b522cea4f48e`,
+> block 448,323, gas used 1,226,018, status success. Source verified on the
+> explorer (exact match, solc 0.8.26). Next: claim 100 test USDC to the
+> contract address on the faucet page, then `fundCore(100000000)`.
+> No real money anywhere; testnet only.
 
 Built as part of the Axiom / OpenVM footprint work. Not affiliated with
 Lighter or Axiom. Not to be confused with Axiom Trade (axiom.trade) — a
@@ -86,20 +89,23 @@ access-control reverts for non-owners, and decoding of every `READ_CORE`
 read (account index, tx status incl. the 6510 error path, order status,
 collateral, market info).
 
-## Deploy (not yet run)
+## Deploy (done 2026-11-28)
 
 ```shell
 export PATH="$HOME/.foundry/bin:$PATH"
-# 0. Pre-flight: chain-id 19529, block height well above 446,919 (a height
-#    near 0 means the devnet reset — stop and re-check).
-# 1. Claim 0.01 test ETH to the deploy wallet on the faucet page.
-forge create --rpc-url https://evm-rpc.devnet.lighterevm.axiom.xyz \
+# 0. Pre-flight: chain-id 19529, block 448,303, deploy wallet balance
+#    exactly 0.01 test ETH (faucet claim landed).
+forge create --broadcast --rpc-url https://evm-rpc.devnet.lighterevm.axiom.xyz \
   --chain-id 19529 --private-key "$PRIVATE_KEY" \
   src/LighterOrderManager.sol:LighterOrderManager
-# 2. Verify source on the explorer, then claim 100 test USDC to the
-#    deployed contract address on the faucet page.
-# 3. fundCore(100000000) -> syncAccountIndex() -> placeBid(100, <price>)
-#    -> poll orderResult(reqId) -> orderStatus(orderIndex) -> cancel(...)
+# Deployed to 0xbcB16F918E894C1A31cd30bc2B98c266D3AF60cD
+# Tx 0x38c75d8a638233361d43789e723af05df76d737840c0735bb0b8b522cea4f48e,
+# block 448,323, gas used 1,226,018, status 1.
+# Verified on the explorer with forge verify-contract (--verifier blockscout):
+# "Pass - Verified", is_verified true, exact match, solc v0.8.26.
+# Next: claim 100 test USDC to the contract address on the faucet page,
+# then fundCore(100000000) -> syncAccountIndex() -> placeBid(100, <price>)
+# -> poll orderResult(reqId) -> orderStatus(orderIndex) -> cancel(...)
 ```
 
 ## Notes: docs vs. live behaviour (checked 2026-11-28)
