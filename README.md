@@ -5,14 +5,13 @@ post-only limit order on the ETH perpetual market of the **Lighter EVM
 devnet** (chain 19529) — the exact loop the devnet exists to demonstrate:
 fund Core → place an order → read its live status back on-chain → cancel it.
 
-> **Status: DEPLOYED + VERIFIED on the Lighter EVM devnet 2026-11-28.**
+> **Status: FULL LOOP COMPLETE on the Lighter EVM devnet 2026-11-28.**
 > Contract: `0xbcB16F918E894C1A31cd30bc2B98c266D3AF60cD`
 > (explorer: https://evm-explorer.devnet.lighterevm.axiom.xyz/address/0xbcb16f918e894c1a31cd30bc2b98c266d3af60cd).
 > Deploy tx `0x38c75d8a638233361d43789e723af05df76d737840c0735bb0b8b522cea4f48e`,
 > block 448,323, gas used 1,226,018, status success. Source verified on the
-> explorer (exact match, solc 0.8.26). Next: claim 100 test USDC to the
-> contract address on the faucet page, then `fundCore(100000000)`.
-> No real money anywhere; testnet only.
+> explorer (exact match, solc 0.8.26). Fund → place → read → cancel all
+> verified end-to-end (details below). No real money anywhere; testnet only.
 
 Built as part of the Axiom / OpenVM footprint work. Not affiliated with
 Lighter or Axiom. Not to be confused with Axiom Trade (axiom.trade) — a
@@ -47,8 +46,8 @@ the result is never available in the submitting transaction.
 - **Amount: 0.01 ETH → `amount = 100`** (ETH perp `size_decimals` 4; above
   the `min_base` of 50).
 - **Price: 5% below the live ETH mark price**, rounded to cents
-  (`price_decimals` 2). At the 2026-11-28 mark of $1,647.31 that is
-  ≈ $1,565.00 → `price = 156500`. Quote value ≈ $15.65, above the $10
+  (`price_decimals` 2). At the live mark of $1,645.33 that is
+  $1,563.06 → `price = 156306`. Quote value ≈ $15.63, above the $10
   `min_quote`.
 - **Collateral: 100 USDC** from the faucet (100,000,000 smallest units),
   far above the ~$15.65 order value.
@@ -108,6 +107,28 @@ forge create --broadcast --rpc-url https://evm-rpc.devnet.lighterevm.axiom.xyz \
 # -> poll orderResult(reqId) -> orderStatus(orderIndex) -> cancel(...)
 ```
 
+## Full loop — completed 2026-11-28 ~22:25–22:40 WAT
+
+All steps verified live; every receipt status 1; every Core write emitted
+a `WriteToCore` event from `EvmToCoreMessenger` (`0x6600…0003`).
+
+| Step | Result |
+| --- | --- |
+| Faucet USDC claim | 100 USDC to the contract, faucet tx `0x913e74acb78da24a405f64678c0d25d7bafffcf98256eb2cc676ee65db7a347a`, block 451,973. Contract `balanceOf` read back exactly 100,000,000. |
+| `fundCore(100000000)` | Tx `0x81cadbb08de3c431dff13f6881ab0ee868a9ea9a12da5e4ebfe02a818f2f6f5d`, receipt block 452,051, gas 314,550, status 1. `Funded` event: reqId **3338**. |
+| `accountIndex()` | `(true, 70368744177722)` — matches the Core API exactly. |
+| `syncAccountIndex()` | Tx `0xf45f29c543aa7920de1887361a779531e1ed7f6a1f24d10e0eb66568679f8515`, receipt block 452,124, gas 48,827, status 1. `cachedAccountIndex()` = 70368744177722. Core API: collateral 100.000000 USDC, available 100.000000. |
+| `placeBid(100, 156306)` | Tx `0xe5e739499980b7cef10d67e3b600383de247dfa4fd18e00d3d396ccb1acdd677`, receipt block 452,135, gas 102,838, status 1. `OrderPlaced` event: reqId **3339**, clientOrderIndex 1, amount 100, price 156306. |
+| `orderResult(3339)` | Status **1** (success), orderIndex **562949953421034**. |
+| `orderStatus(orderIndex)` | `(true, 2, 0, 100, 156306, 0)` — **open**, nothing filled. |
+| `cancel(orderIndex)` | Tx `0xb3edbfceb6f98411d980d7b03ecee055bd801b74b05e2b96b1de571589a6623e`, receipt block 452,287, gas 50,593, status 1. `OrderCancelled` event: reqId **3343**. |
+| `orderResult(3343)` | Status **1** (success). |
+| `orderStatus(orderIndex)` after cancel | `(true, 4, 0, 100, 156306, 0)` — **canceled**. Core API after: pending orders 0, collateral 100.000000 USDC, no position left. |
+
+Core account index: **70368744177722**. Order index: **562949953421034**.
+The 100 test USDC stays in the contract's Core account on a wipeable
+devnet; no withdrawal was attempted (see the plan for the withdrawal path).
+
 ## Notes: docs vs. live behaviour (checked 2026-11-28)
 
 - **0x0009 account-index read: no ambiguity.** The docs give the exact
@@ -136,6 +157,24 @@ forge create --broadcast --rpc-url https://evm-rpc.devnet.lighterevm.axiom.xyz \
   uint8`), not an enum — `Perps` is `RouteType.wrap(0)`.
 - **The 0x0005 market-info payload is decoded into a struct**, not a
   13-way tuple destructure, to keep the compiler's stack shallow.
+- **`orderBookDetails` uses `market_id`, not `market_index`, and list
+  order is not stable** — at 22:22 WAT the first entry was DOGE, not ETH.
+  Find the ETH perp by `market_id == 0` (or `symbol == "ETH"`), never by
+  list position.
+- **The Core API has no `/api/v1/orders` endpoint** (404). Order history
+  must be checked via the account endpoint (`total_order_count`,
+  `pending_order_count`) plus the on-chain `orderStatus` read.
+- **`coreCollateral()` (READ_CORE 0x0001) reads back 1, not 100,000,000.**
+  The Core API confirms the collateral is 100.000000 USDC, so the funding
+  worked — the contract's decode of the 0x0001 account-info payload picks
+  the wrong field/offset for the live layout. Informational only (the
+  order flow does not depend on it), but the decode needs fixing before
+  relying on it.
+- **RPC block-number readings are not monotonic across calls.** The
+  endpoint is load-balanced across nodes at different heights: the
+  placeBid send reported block 452,391 while its receipt says 452,135,
+  and a mid-poll read returned 452,159. Receipt block numbers are
+  authoritative; do not trust send-time block numbers for sequencing.
 
 ## Layout
 
