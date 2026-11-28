@@ -1,0 +1,7 @@
+# Foundry build outputs
+cache/
+out/
+broadcast/
+
+# Dependencies (restore with `forge install`)
+lib/
